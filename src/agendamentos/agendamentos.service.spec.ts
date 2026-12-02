@@ -105,8 +105,24 @@ describe('AgendamentosService', () => {
 
     expect(prisma.agendamento.updateMany).toHaveBeenCalledWith({
       where: { id: 12, empresaId: 3, status: 'AGENDADO' },
-      data: { status: 'CANCELADO', motivo: null },
+      data: { status: 'CANCELADO', concluidoEm: null, motivo: null },
     });
+  });
+
+  it('registra a data de conclusão quando um agendamento é concluído', async () => {
+    prisma.agendamento.findFirst
+      .mockResolvedValueOnce({ id: 12, status: 'AGENDADO', fim: new Date(Date.now() - 60_000) })
+      .mockResolvedValueOnce({ id: 12, status: 'CONCLUIDO' });
+    prisma.agendamento.updateMany.mockResolvedValue({ count: 1 });
+
+    await service.atualizarStatus(3, 12, { status: 'CONCLUIDO' });
+
+    expect(prisma.agendamento.updateMany).toHaveBeenCalledWith(expect.objectContaining({
+      data: expect.objectContaining({
+        status: 'CONCLUIDO',
+        concluidoEm: expect.any(Date),
+      }),
+    }));
   });
 
   it('não permite marcar falta antes do fim previsto', async () => {

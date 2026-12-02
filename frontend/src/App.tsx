@@ -133,6 +133,7 @@ export default function App() {
   const [page, setPage] = useState<Page>('inicio');
   const [companiesLoading, setCompaniesLoading] = useState(true);
   const [loading, setLoading] = useState(false);
+  const [completingDay, setCompletingDay] = useState(false);
   const [loadError, setLoadError] = useState('');
   const [notice, setNotice] = useState<Notice | null>(null);
   const [bookingOpen, setBookingOpen] = useState(false);
@@ -140,6 +141,7 @@ export default function App() {
   const [editingQueueKey, setEditingQueueKey] = useState<string | null>(null);
   const [rescheduling, setRescheduling] = useState<Agendamento | null>(null);
   const [selectedDate, setSelectedDate] = useState(todayLocal());
+  const [currentDay, setCurrentDay] = useState(todayLocal());
   const [statusFilter, setStatusFilter] = useState<'TODOS' | StatusAgendamento>('TODOS');
   const [isOnline, setIsOnline] = useState(navigator.onLine);
 
@@ -230,6 +232,14 @@ export default function App() {
       window.removeEventListener('online', onOnline);
       window.removeEventListener('offline', onOffline);
     };
+  }, []);
+
+  useEffect(() => {
+    const timer = window.setInterval(() => {
+      const nextDay = todayLocal();
+      setCurrentDay((current) => current === nextDay ? current : nextDay);
+    }, 30_000);
+    return () => window.clearInterval(timer);
   }, []);
 
   const processQueue = useCallback(async (manualKey?: string) => {
@@ -362,6 +372,32 @@ export default function App() {
     }
   }
 
+  async function completeSelectedDay() {
+    const scheduled = agendamentos.filter((appointment) =>
+      localDate(appointment.inicio) === selectedDate && appointment.status === 'AGENDADO',
+    );
+    if (!empresaId || completingDay || scheduled.length === 0) return;
+    if (!window.confirm(`Concluir ${scheduled.length} atendimento(s) de ${fullDate(selectedDate)}? Esta ação não pode ser desfeita.`)) return;
+
+    setCompletingDay(true);
+    try {
+      const results = await Promise.allSettled(
+        scheduled.map((appointment) => api.atualizarStatus(empresaId, appointment.id, 'CONCLUIDO')),
+      );
+      const completed = results.filter((result) => result.status === 'fulfilled').length;
+      await refresh();
+      if (completed === scheduled.length) {
+        notify(`${completed} atendimento(s) concluído(s).`);
+      } else {
+        notify(`${completed} de ${scheduled.length} concluídos. Atualize e tente novamente para os restantes.`, 'error');
+      }
+    } catch (cause) {
+      notify(cause instanceof Error ? cause.message : 'Não foi possível concluir os atendimentos.', 'error');
+    } finally {
+      setCompletingDay(false);
+    }
+  }
+
   async function deleteAppointment(appointment: Agendamento) {
     if (!window.confirm(`Excluir o agendamento de ${appointment.cliente?.nome ?? 'cliente'}? Esta ação é permanente.`)) return;
     try {
@@ -384,12 +420,12 @@ export default function App() {
     [queue, empresaId],
   );
   const todayAppointments = useMemo(
-    () => agendamentos.filter((appointment) => localDate(appointment.inicio) === todayLocal()).sort((a, b) => a.inicio.localeCompare(b.inicio)),
-    [agendamentos],
+    () => agendamentos.filter((appointment) => localDate(appointment.inicio) === currentDay).sort((a, b) => a.inicio.localeCompare(b.inicio)),
+    [agendamentos, currentDay],
   );
   const pastPending = useMemo(
-    () => agendamentos.filter((appointment) => appointment.status === 'AGENDADO' && localDate(appointment.inicio) < todayLocal()).sort((a, b) => a.inicio.localeCompare(b.inicio)),
-    [agendamentos],
+    () => agendamentos.filter((appointment) => appointment.status === 'AGENDADO' && localDate(appointment.inicio) < currentDay).sort((a, b) => a.inicio.localeCompare(b.inicio)),
+    [agendamentos, currentDay],
   );
   const selectedAppointments = useMemo(
     () => agendamentos
@@ -398,8 +434,8 @@ export default function App() {
       .sort((a, b) => a.inicio.localeCompare(b.inicio)),
     [agendamentos, selectedDate, statusFilter],
   );
-  const todayRevenue = todayAppointments
-    .filter((appointment) => appointment.status === 'CONCLUIDO')
+  const todayRevenue = agendamentos
+    .filter((appointment) => appointment.status === 'CONCLUIDO' && appointment.concluidoEm && localDate(appointment.concluidoEm) === currentDay)
     .reduce((sum, appointment) => sum + appointment.servicos.reduce((total, item) => total + item.precoCobrado, 0), 0);
 
   const pageTitles: Record<Page, { title: string; subtitle: string }> = {
@@ -455,7 +491,7 @@ export default function App() {
 
       <main className="main-area">
         <header className="topbar">
-          <div className="topbar-title"><p>{fullDate(todayLocal())}</p><span className={`connection-status ${isOnline ? 'online' : 'offline'}`}>{isOnline ? <Wifi size={14} /> : <WifiOff size={14} />}{isOnline ? 'Online' : 'Offline'}</span></div>
+          <div className="topbar-title"><p>{fullDate(currentDay)}</p><span className={`connection-status ${isOnline ? 'online' : 'offline'}`}>{isOnline ? <Wifi size={14} /> : <WifiOff size={14} />}{isOnline ? 'Online' : 'Offline'}</span></div>
           <div className="topbar-actions">
             <label className="company-select-label"><span>Empresa</span><select value={empresaId ?? ''} onChange={(event) => changeCompany(event.target.value)} aria-label="Selecionar empresa">
               <option value="">Escolher empresa</option>
@@ -530,12 +566,12 @@ export default function App() {
                 <div className="page-stack">
                   <div className="agenda-controls panel">
                     <label className="date-field">Data<input type="date" value={selectedDate} onChange={(event) => setSelectedDate(event.target.value)} /></label>
-                    <button className="button button-quiet" onClick={() => setSelectedDate(todayLocal())}>Hoje</button>
+                    <button className="button button-quiet" onClick={() => setSelectedDate(currentDay)}>Hoje</button>
                     <label className="filter-field">Status<select value={statusFilter} onChange={(event) => setStatusFilter(event.target.value as 'TODOS' | StatusAgendamento)}><option value="TODOS">Todos os status</option><option value="AGENDADO">Agendado</option><option value="CONCLUIDO">Concluído</option><option value="CANCELADO">Cancelado</option><option value="FALTOU">Faltou</option></select></label>
                     <span className="result-count">{selectedAppointments.length} atendimentos</span>
                   </div>
                   <section className="panel agenda-panel">
-                    <div className="panel-heading"><div><p className="eyebrow">{fullDate(selectedDate)}</p><h2>Agenda</h2></div></div>
+                    <div className="panel-heading"><div><p className="eyebrow">{fullDate(selectedDate)}</p><h2>Agenda</h2></div><button className="button button-outline button-small" onClick={() => void completeSelectedDay()} disabled={completingDay || !agendamentos.some((appointment) => localDate(appointment.inicio) === selectedDate && appointment.status === 'AGENDADO')}><Check size={14} /> {completingDay ? 'Concluindo…' : 'Concluir todos do dia'}</button></div>
                     <AppointmentList appointments={selectedAppointments} {...appointmentActions} />
                   </section>
                 </div>

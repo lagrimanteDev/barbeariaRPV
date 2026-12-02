@@ -397,6 +397,7 @@ export class AgendamentosService {
       where: { id, empresaId, status: 'AGENDADO' },
       data: {
         status: dto.status,
+        concluidoEm: dto.status === 'CONCLUIDO' ? new Date() : null,
         motivo: dto.status === 'CANCELADO' || dto.status === 'FALTOU'
           ? dto.motivo?.trim() || null
           : null,

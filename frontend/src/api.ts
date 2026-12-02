@@ -8,6 +8,7 @@ export type Agendamento = {
   inicio: string;
   fim: string;
   status: StatusAgendamento;
+  concluidoEm: string | null;
   motivo: string | null;
   cliente: Cliente | null;
   profissional: Profissional | null;

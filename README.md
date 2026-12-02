@@ -2,6 +2,8 @@
 
 Aplicação de gestão interna para agendamentos, clientes, profissionais e serviços. O repositório contém uma API NestJS/Prisma e um front-end React/TypeScript com Vite.
 
+Para apresentar o projeto e explicar seus principais fluxos, consulte o [guia explicativo](README-EXPLICATIVO.md).
+
 ## Requisitos
 
 - Node.js 20 ou superior
